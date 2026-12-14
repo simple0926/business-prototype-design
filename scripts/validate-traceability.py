@@ -1,46 +1,149 @@
 #!/usr/bin/env python3
 
 import argparse
-import collections
-from datetime import datetime
-import json
 import re
 import sys
 from pathlib import Path
 
-from evidence_contract import validate_evidence_register
+COLUMN_ALIASES = {
+    "req": "req",
+    "需求编号": "req",
+    "ac": "ac",
+    "验收标准编号": "ac",
+    "oq": "oq",
+    "scope decision": "scope decision",
+    "范围决策": "scope decision",
+    "范围结论": "scope decision",
+    "verification (visual / runtime)": "verification (visual / runtime)",
+    "验证方式": "verification (visual / runtime)",
+    "验证方式 (visual / runtime)": "verification (visual / runtime)",
+    "验证方式（visual / runtime）": "verification (visual / runtime)",
+    "layer": "layer",
+    "层级": "layer",
+    "验收层级": "layer",
+    "conclusion": "conclusion",
+    "结论": "conclusion",
+    "basis": "basis",
+    "依据": "basis",
+    "判断依据": "basis",
+    "confirmed input": "confirmed input",
+    "已确认输入": "confirmed input",
+    "artifact/version": "artifact/version",
+    "产物/版本": "artifact/version",
+    "产物与版本": "artifact/version",
+    "decision ids": "decision ids",
+    "决策编号": "decision ids",
+    "artifact evidence": "artifact evidence",
+    "产物证据": "artifact evidence",
+    "verification evidence": "verification evidence",
+    "验证证据": "verification evidence",
+    "result": "result",
+    "结果": "result",
+    "notes": "notes",
+    "备注": "notes",
+    "说明": "notes",
+    "blocking (yes / no)": "blocking (yes / no)",
+    "是否阻塞": "blocking (yes / no)",
+    "是否阻塞 (yes / no)": "blocking (yes / no)",
+    "是否阻塞（yes / no）": "blocking (yes / no)",
+    "status (open / answered)": "status (open / answered)",
+    "状态": "status (open / answered)",
+    "状态 (open / answered)": "status (open / answered)",
+    "状态（open / answered）": "status (open / answered)",
+    "affects": "affects",
+    "影响范围": "affects",
+    "影响": "affects",
+}
+
+FIELD_LABEL_ALIASES = {
+    "Prototype type": ("Prototype type", "原型类型"),
+    "Delivery format": ("Delivery format", "交付形式", "交付格式"),
+    "Design QA": ("Design QA", "视觉验收"),
+    "Image delivery": ("Image delivery", "图片交付"),
+    "Offline conclusion": ("Offline conclusion", "离线结论"),
+    "Overall result": ("Overall result", "整体结果", "整体结论"),
+    "Final result": ("Final result", "最终结果", "最终结论"),
+}
+
+VALUE_ALIASES = {
+    "interactive": "interactive",
+    "交互": "interactive",
+    "交互原型": "interactive",
+    "static": "static",
+    "静态": "static",
+    "静态图": "static",
+    "offline-html": "offline-html",
+    "离线html": "offline-html",
+    "离线 html": "offline-html",
+    "离线网页": "offline-html",
+    "images": "images",
+    "图片": "images",
+    "静态图片": "images",
+    "passed": "passed",
+    "通过": "passed",
+    "failed": "failed",
+    "失败": "failed",
+    "未通过": "failed",
+    "blocked": "blocked",
+    "阻塞": "blocked",
+    "n/a": "n/a",
+    "不适用": "n/a",
+    "verified offline": "verified offline",
+    "离线已验证": "verified offline",
+    "已离线验证": "verified offline",
+    "static only": "static only",
+    "仅静态": "static only",
+    "completed": "completed",
+    "已完成": "completed",
+    "not complete": "not complete",
+    "未完成": "not complete",
+    "included": "included",
+    "纳入": "included",
+    "包含": "included",
+    "deferred": "deferred",
+    "延后": "deferred",
+    "推迟": "deferred",
+    "out of scope": "out of scope",
+    "不纳入": "out of scope",
+    "超出范围": "out of scope",
+    "范围外": "out of scope",
+    "visual": "visual",
+    "视觉": "visual",
+    "runtime": "runtime",
+    "运行时": "runtime",
+    "交互验证": "runtime",
+    "business": "business",
+    "业务": "business",
+    "functional": "functional",
+    "功能": "functional",
+    "delivery": "delivery",
+    "交付": "delivery",
+    "yes": "yes",
+    "是": "yes",
+    "no": "no",
+    "否": "no",
+    "open": "open",
+    "未回答": "open",
+    "待回答": "open",
+    "未关闭": "open",
+    "answered": "answered",
+    "已回答": "answered",
+    "已关闭": "answered",
+    "已确认": "answered",
+}
 
 
-FINAL_RESULTS = {"passed", "deferred", "out_of_scope", "not_applicable"}
-PENDING_RESULTS = {"pending", "blocked", "partial"}
-PLACEHOLDERS = {
-    "-",
-    "todo",
-    "tbd",
-    "pending",
-    "not-run",
-    "not run",
-    "not-implemented",
-    "not implemented",
-    "n/a",
-    "na",
-    "待确认",
-    "待回答",
-    "未执行",
-    "未实现",
-}
-EVIDENCE_PATTERN = re.compile(r"EVD-\d{3,}")
-SOURCE_ID_PATTERN = re.compile(r"[A-Z][A-Z0-9_-]*-\d{3,}")
-EVIDENCE_KINDS = {"implementation", "test", "browser"}
-CLAIM_TYPES = {"presence", "interaction", "validation", "state_transition", "delivery"}
-COVERAGE_VALUES = {
-    "satisfied",
-    "partial",
-    "missing",
-    "pending_confirmation",
-    "deferred",
-    "out_of_scope",
-}
+def canonical_column(name):
+    key = re.sub(r"\s+", " ", name.strip().lower())
+    return COLUMN_ALIASES.get(key, key)
+
+
+def canonical_value(raw, allowed=None):
+    key = re.sub(r"\s+", " ", raw.strip().lower())
+    # Special case: "交互" means "runtime" when parsing verification kind and "interactive" for prototype type.
+    if allowed and "runtime" in allowed and key == "交互":
+        return "runtime"
+    return VALUE_ALIASES.get(key, key)
 
 
 def read_required(path):
@@ -49,330 +152,21 @@ def read_required(path):
     return path.read_text(encoding="utf-8")
 
 
-def read_json_required(path):
-    if not path.is_file():
-        raise FileNotFoundError(path)
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def table_rows(text, id_pattern):
-    pattern = re.compile(f"^(?:{id_pattern})$")
-    rows = []
-    for line_number, line in enumerate(text.splitlines(), start=1):
-        if not line.lstrip().startswith("|"):
-            continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if cells and pattern.fullmatch(cells[0]):
-            rows.append((line_number, cells))
-    return rows
-
-
-def duplicate_ids(rows):
-    counts = collections.Counter(cells[0] for _, cells in rows)
-    return sorted(identifier for identifier, count in counts.items() if count > 1)
-
-
-def is_placeholder(value):
-    return not value or value.strip().lower() in PLACEHOLDERS
-
-
-def normalized_value(value):
-    return value.strip().lower().replace("-", "_").replace(" ", "_")
-
-
-def source_register_ids(text):
-    identifiers = set()
-    in_source_register = False
-    for line in text.splitlines():
-        if not line.lstrip().startswith("|"):
-            if in_source_register:
-                in_source_register = False
-            continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        normalized_header = re.sub(r"[\s_-]+", "", cells[0].lower()) if cells else ""
-        if normalized_header in {"sourceid", "来源id", "来源编号"}:
-            in_source_register = True
-            continue
-        if not in_source_register or not cells:
-            continue
-        source_id = cells[0]
-        if SOURCE_ID_PATTERN.fullmatch(source_id):
-            identifiers.add(source_id)
-    return identifiers
-
-
-def is_iso_8601_timestamp(value):
-    if not isinstance(value, str) or "T" not in value:
-        return False
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    return parsed.tzinfo is not None
-
-
-def load_evidence_registry(path, expected_baseline, errors, forbidden_paths=()):
-    if path is None:
-        errors.append("passed acceptance rows require --evidence-register")
-        return {}
-    by_id, registry_errors = validate_evidence_register(
-        path,
-        expected_baseline,
-        forbidden_paths=forbidden_paths,
-    )
-    errors.extend(registry_errors)
-    return by_id
-
-
-def referenced_ids(text, pattern):
-    return set(re.findall(pattern, text))
-
-
-def structured_result(text, marker_name, label):
-    markers = re.findall(
-        rf"<!--\s*{re.escape(marker_name)}\s*:\s*(passed|blocked|partial|pending)\s*-->",
-        text,
-        re.I,
-    )
-    summaries = re.findall(rf"{re.escape(label)}\s*:\s*(passed|blocked|partial|pending)", text, re.I)
-    values = [value.lower() for value in markers + summaries]
-    return values
-
-
-def baseline_values(text):
-    return [value.strip() for value in re.findall(r"baseline version\s*:\s*([^\n|]+)", text, re.I)]
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Validate requirement coverage and acceptance evidence.")
-    parser.add_argument("--requirements", required=True, type=Path)
-    parser.add_argument("--acceptance", required=True, type=Path)
-    parser.add_argument("--evidence-register", type=Path)
-    parser.add_argument("--baseline-version")
-    parser.add_argument("--design-qa", type=Path)
-    parser.add_argument("--prototype-spec", type=Path)
-    parser.add_argument("--workflow-state", type=Path)
-    parser.add_argument("--journey-coverage", type=Path)
-    parser.add_argument("--forbid-evidence-path", action="append", default=[], type=Path)
-    parser.add_argument("--id-pattern", default=r"REQ-\d{3,}")
-    parser.add_argument("--allow-pending", action="store_true")
-    args = parser.parse_args()
-
-    try:
-        requirements = read_required(args.requirements)
-        acceptance = read_required(args.acceptance)
-        design_qa = read_required(args.design_qa) if args.design_qa else None
-    except FileNotFoundError as error:
-        print(f"ERROR: file not found: {error.args[0]}", file=sys.stderr)
-        return 2
-
-    requirement_rows = table_rows(requirements, args.id_pattern)
-    acceptance_rows = table_rows(acceptance, args.id_pattern)
-    registered_source_ids = source_register_ids(requirements)
-    requirement_ids = {cells[0] for _, cells in requirement_rows}
-    acceptance_ids = {cells[0] for _, cells in acceptance_rows}
+def check_legacy(args, requirements, acceptance, design_qa):
+    """Keep the requirement-only check available to earlier reports."""
+    errors = []
+    pattern = re.compile(args.id_pattern)
+    requirement_ids = set(pattern.findall(requirements))
+    acceptance_ids = set(pattern.findall(acceptance))
     missing = sorted(requirement_ids - acceptance_ids)
     unknown = sorted(acceptance_ids - requirement_ids)
-    errors = []
 
-    workflow_decision_ids = None
-    if args.workflow_state:
-        try:
-            workflow_data = read_json_required(args.workflow_state)
-        except (FileNotFoundError, OSError, json.JSONDecodeError) as error:
-            errors.append(f"invalid workflow state: {error}")
-            workflow_decision_ids = set()
-        else:
-            workflow_decision_ids = {
-                item.get("id")
-                for item in workflow_data.get("decisions", [])
-                if isinstance(item, dict) and item.get("id")
-            }
-
-    journey_ids = None
-    if args.journey_coverage:
-        try:
-            journey_data = read_json_required(args.journey_coverage)
-        except (FileNotFoundError, OSError, json.JSONDecodeError) as error:
-            errors.append(f"invalid journey coverage: {error}")
-            journey_ids = set()
-        else:
-            journey_ids = {
-                item.get("id")
-                for item in journey_data.get("journeys", [])
-                if isinstance(item, dict) and item.get("id")
-            }
-
-    registry_schema = None
-    if args.evidence_register and args.evidence_register.is_file():
-        try:
-            registry_schema = read_json_required(args.evidence_register).get("schema_version")
-        except (OSError, json.JSONDecodeError):
-            pass
-
-    if registry_schema == "0.4" and args.baseline_version:
-        for label, document in (("requirements", requirements), ("acceptance", acceptance)):
-            values = baseline_values(document)
-            if not values:
-                errors.append(f"{label} document requires Baseline version")
-            elif set(values) != {args.baseline_version}:
-                errors.append(f"{label} baseline version does not match requested baseline")
-
-    acceptance_results = structured_result(acceptance, "ACCEPTANCE_RESULT", "Overall result")
-    if registry_schema == "0.4" and not acceptance_results:
-        errors.append("acceptance report requires structured and human-readable overall results")
-    elif acceptance_results:
-        if len(set(acceptance_results)) != 1:
-            errors.append("acceptance report contains contradictory overall results")
-        elif acceptance_results[-1] != "passed" and not args.allow_pending:
-            errors.append("acceptance report overall result is not passed")
-
-    if not requirement_rows:
-        errors.append("no requirement table rows found")
-    for identifier in duplicate_ids(requirement_rows):
-        errors.append(f"duplicate requirement ID: {identifier}")
-    for identifier in duplicate_ids(acceptance_rows):
-        errors.append(f"duplicate acceptance ID: {identifier}")
+    if not requirement_ids:
+        errors.append("no requirement IDs found")
     if missing:
         errors.append(f"requirements missing from acceptance: {', '.join(missing)}")
     if unknown:
         errors.append(f"acceptance IDs absent from requirements: {', '.join(unknown)}")
-
-    requirement_coverage = {}
-    for line_number, cells in requirement_rows:
-        identifier = cells[0]
-        if len(cells) != 8:
-            errors.append(f"{identifier} line {line_number}: requirement row must have exactly 8 columns")
-            continue
-        required_indexes = {
-            1: "requirement",
-            2: "source",
-            3: "coverage",
-            4: "evidence or gap",
-            5: "decision",
-            6: "prototype mapping",
-            7: "acceptance mapping",
-        }
-        for index, label in required_indexes.items():
-            if is_placeholder(cells[index]):
-                errors.append(f"{identifier} line {line_number}: empty or placeholder {label}")
-        source_ids = SOURCE_ID_PATTERN.findall(cells[2])
-        if not source_ids:
-            errors.append(f"{identifier} line {line_number}: source requires a registered Source ID")
-        for source_id in source_ids:
-            if source_id not in registered_source_ids:
-                errors.append(f"{identifier} line {line_number}: unknown source ID {source_id}")
-        decision_ids = referenced_ids(cells[5], r"\bDEC-\d{3,}\b")
-        if workflow_decision_ids is not None:
-            if not decision_ids:
-                errors.append(f"{identifier} line {line_number}: decision requires a Decision ID")
-            for decision_id in sorted(decision_ids - workflow_decision_ids):
-                errors.append(f"{identifier} line {line_number}: unknown decision ID {decision_id}")
-        referenced_journeys = referenced_ids(" ".join(cells[4:]), r"\bJNY-\d{3,}\b")
-        if workflow_decision_ids is not None and referenced_journeys and journey_ids is None:
-            errors.append(f"{identifier} line {line_number}: journey references require journey coverage")
-        elif journey_ids is not None:
-            for journey_id in sorted(referenced_journeys - journey_ids):
-                errors.append(f"{identifier} line {line_number}: unknown journey ID {journey_id}")
-        coverage = normalized_value(cells[3])
-        requirement_coverage[identifier] = coverage
-        if coverage not in COVERAGE_VALUES:
-            errors.append(f"{identifier} line {line_number}: unsupported coverage {cells[3]!r}")
-
-    passed_rows = []
-    for line_number, cells in acceptance_rows:
-        identifier = cells[0]
-        if len(cells) != 6:
-            errors.append(f"{identifier} line {line_number}: acceptance row must have exactly 6 columns")
-            continue
-        required_indexes = {1: "confirmed rule", 2: "implementation evidence", 3: "test or browser evidence", 4: "result"}
-        for index, label in required_indexes.items():
-            if is_placeholder(cells[index]):
-                errors.append(f"{identifier} line {line_number}: empty or placeholder {label}")
-        result = cells[4].lower().replace(" ", "_")
-        allowed_results = FINAL_RESULTS | (PENDING_RESULTS if args.allow_pending else set())
-        if result and result not in allowed_results:
-            errors.append(f"{identifier} line {line_number}: unsupported result {cells[4]!r}")
-        if result in {"deferred", "out_of_scope", "not_applicable"} and is_placeholder(cells[5]):
-            errors.append(f"{identifier} line {line_number}: {result} requires notes")
-        if result == "passed":
-            passed_rows.append((line_number, cells))
-            coverage = requirement_coverage.get(identifier)
-            if coverage in {"partial", "missing", "pending_confirmation"}:
-                errors.append(
-                    f"{identifier} line {line_number}: coverage {coverage} cannot have result passed"
-                )
-
-    prototype_spec_path = args.prototype_spec or args.requirements.resolve().parent / "prototype-spec.md"
-    prototype_spec = None
-    if passed_rows:
-        if not prototype_spec_path.is_file():
-            errors.append(f"prototype specification not found: {prototype_spec_path}")
-        else:
-            prototype_spec = prototype_spec_path.read_text(encoding="utf-8")
-            if registry_schema == "0.4":
-                values = baseline_values(prototype_spec)
-                if not values or set(values) != {args.baseline_version}:
-                    errors.append("prototype specification baseline version does not match requested baseline")
-            known_pages = referenced_ids(prototype_spec, r"\bPAGE-\d{3,}\b")
-            known_acceptance = referenced_ids(prototype_spec, r"\bACC-\d{3,}\b")
-            for line_number, cells in requirement_rows:
-                requirement_id = cells[0]
-                if len(cells) != 8:
-                    continue
-                for page_id in referenced_ids(cells[6], r"\bPAGE-\d{3,}\b"):
-                    if page_id not in known_pages:
-                        errors.append(f"{requirement_id} line {line_number}: unknown page ID {page_id}")
-                for acceptance_id in referenced_ids(cells[7], r"\bACC-\d{3,}\b"):
-                    if acceptance_id not in known_acceptance:
-                        errors.append(
-                            f"{requirement_id} line {line_number}: unknown acceptance mapping ID {acceptance_id}"
-                        )
-
-    evidence_by_id = {}
-    if passed_rows:
-        if not args.baseline_version:
-            errors.append("passed acceptance rows require --baseline-version")
-        else:
-            evidence_by_id = load_evidence_registry(
-                args.evidence_register,
-                args.baseline_version,
-                errors,
-                forbidden_paths=(
-                    args.requirements,
-                    args.acceptance,
-                    prototype_spec_path,
-                    *args.forbid_evidence_path,
-                ),
-            )
-        for line_number, cells in passed_rows:
-            identifier = cells[0]
-            for index, label, allowed_kinds in (
-                (2, "implementation evidence", {"implementation"}),
-                (3, "test or browser evidence", {"test", "browser"}),
-            ):
-                evidence_ids = EVIDENCE_PATTERN.findall(cells[index])
-                if not evidence_ids:
-                    errors.append(f"{identifier} line {line_number}: {label} requires an evidence ID")
-                    continue
-                for evidence_id in evidence_ids:
-                    if evidence_id not in evidence_by_id:
-                        errors.append(f"{identifier} line {line_number}: unknown evidence ID {evidence_id}")
-                        continue
-                    evidence = evidence_by_id[evidence_id]
-                    if evidence.get("kind") not in allowed_kinds:
-                        expected = "implementation" if index == 2 else "test or browser"
-                        errors.append(
-                            f"{identifier} line {line_number}: {label} requires kind {expected}: {evidence_id}"
-                        )
-                    claims = evidence.get("claims")
-                    if isinstance(claims, list) and not any(
-                        isinstance(claim, dict) and claim.get("requirement_id") == identifier
-                        for claim in claims
-                    ):
-                        errors.append(
-                            f"{identifier} line {line_number}: {evidence_id} has no claim for this requirement"
-                        )
 
     if not args.allow_pending:
         pending_pattern = re.compile(r"\b(?:TODO|TBD)\b|待确认|待回答", re.I)
@@ -380,26 +174,242 @@ def main():
             errors.append("requirements contain unresolved pending markers")
 
     if design_qa is not None:
-        marker = re.findall(r"<!--\s*DESIGN_QA_RESULT\s*:\s*(passed|blocked)\s*-->", design_qa, re.I)
-        fallback = re.findall(r"final result\s*:\s*(passed|blocked)", design_qa, re.I)
-        matches = [value.lower() for value in marker + fallback]
+        matches = re.findall(r"(?:final result|最终结果|最终结论)\s*[:：]\s*(passed|blocked|通过|阻塞)", design_qa, re.I)
         if not matches:
-            errors.append("design QA has no structured final result")
-        elif len(set(matches)) != 1:
-            errors.append("design QA contains contradictory final results")
-        elif matches[-1] != "passed":
+            errors.append("design QA has no final result")
+        elif canonical_value(matches[-1]) != "passed":
             errors.append("design QA final result is not passed")
 
     print(f"requirements={len(requirement_ids)}")
     print(f"acceptance_ids={len(acceptance_ids)}")
-    print(f"evidence_ids={len(evidence_by_id)}")
     print(f"design_qa={'checked' if design_qa is not None else 'not_provided'}")
-    if errors:
-        for error in errors:
-            print(f"ERROR: {error}", file=sys.stderr)
-        return 1
-    print("result=passed")
-    return 0
+
+    return errors
+
+
+def markdown(text):
+    return re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", text)
+
+
+def cells(line):
+    return [part.strip() for part in re.split(r"(?<!\\)\|", line.strip()[1:-1])]
+
+
+def table_rows(text, required_columns):
+    lines = markdown(text).splitlines()
+    header = []
+    for index, line in enumerate(lines):
+        line = line.strip()
+        if not (line.startswith("|") and line.endswith("|")):
+            header = []
+            continue
+        row = cells(line)
+        if index + 1 < len(lines) and re.fullmatch(r"\s*\|(?:\s*:?-+:?\s*\|)+\s*", lines[index + 1]):
+            names = [canonical_column(name) for name in row]
+            header = names if required_columns <= set(names) else []
+        elif header and not re.fullmatch(r"\|(?:\s*:?-+:?\s*\|)+", line):
+            yield dict(zip(header, row)), len(row) == len(header)
+
+
+def field(text, label, allowed, errors):
+    aliases = FIELD_LABEL_ALIASES.get(label, (label,))
+    label_group = "|".join(re.escape(alias) for alias in aliases)
+    values = re.findall(
+        rf"(?im)^[ \t]*(?:[-*][ \t]+)?(?:{label_group})[ \t]*[:：][ \t]*(.*)$", markdown(text)
+    )
+    if len(values) != 1:
+        errors.append(f"{label}: expected one value from {', '.join(sorted(allowed))}")
+        return None
+    normalized = canonical_value(values[0], allowed)
+    if normalized not in allowed:
+        errors.append(f"{label}: expected one value from {', '.join(sorted(allowed))}")
+        return None
+    return normalized
+
+
+def filled(value):
+    return bool(value.strip(" `*_-—–/")) and not re.fullmatch(
+        r"(?:todo|tbd|none|n/?a|pending|placeholder|待补充|待确认)", value.strip(), re.I
+    )
+
+
+def check_format(acceptance, design_qa, errors):
+    prototype = field(acceptance, "Prototype type", {"interactive", "static"}, errors)
+    delivery = field(acceptance, "Delivery format", {"offline-html", "images"}, errors)
+    visual = field(acceptance, "Design QA", {"passed", "failed", "blocked", "n/a"}, errors)
+    image = field(acceptance, "Image delivery", {"passed", "failed", "blocked", "n/a"}, errors)
+    offline = field(acceptance, "Offline conclusion", {"verified offline", "static only", "failed", "n/a"}, errors)
+    overall = field(acceptance, "Overall result", {"completed", "not complete"}, errors)
+
+    if design_qa is None:
+        if visual != "n/a":
+            errors.append("Design QA must be N/A with --no-visual-target")
+    else:
+        final = field(design_qa, "Final result", {"passed", "failed", "blocked"}, errors)
+        if final != "passed" or final != visual:
+            errors.append("Design QA must pass and match the report for a selected standard")
+
+    if delivery == "images" and (image != "passed" or offline != "n/a"):
+        errors.append("image delivery requires a passed image check and offline N/A")
+    if delivery == "offline-html" and (prototype != "interactive" or offline != "verified offline" or image != "n/a"):
+        errors.append("offline HTML requires an interactive prototype, verified offline, and image N/A")
+    expected_layers = {
+        "business": "passed",
+        "functional": "n/a" if prototype == "static" else "passed",
+        "visual": visual,
+        "delivery": "passed",
+    }
+    for row, valid in table_rows(acceptance, {"layer", "conclusion", "basis"}):
+        layer = canonical_value(row.get("layer", ""))
+        expected = expected_layers.pop(layer, None)
+        conclusion = canonical_value(row.get("conclusion", ""))
+        if not valid or expected is None or conclusion != expected or not filled(row["basis"]):
+            errors.append(f"{layer}: invalid layer conclusion or missing basis")
+    for layer in expected_layers:
+        errors.append(f"{layer}: missing layer conclusion")
+
+    recorded_stages = set()
+    for row, valid in table_rows(acceptance, {"confirmed input", "artifact/version", "decision ids"}):
+        stage = re.match(r"(?:stage\s*|阶段\s*)([4-7])\b", row.get("confirmed input", ""), re.I)
+        if valid and stage and (filled(row["artifact/version"]) or filled(row["decision ids"])):
+            recorded_stages.add(stage[1])
+    for stage in sorted(set("4567") - recorded_stages):
+        errors.append(f"stage {stage}: missing confirmed acceptance baseline")
+
+    if overall != "completed":
+        errors.append("report does not claim completion")
+    return prototype
+
+
+def check_strict(args, requirements, spec, acceptance, design_qa):
+    errors = []
+    prototype = check_format(acceptance, design_qa, errors)
+    id_pattern = re.compile(args.id_pattern)
+    scope = {}
+    scope_column = "scope decision"
+    for row, valid in table_rows(requirements, {"req", scope_column}):
+        req = row.get("req", "")
+        decision = canonical_value(row.get(scope_column, ""))
+        if not valid or not id_pattern.fullmatch(req) or req in scope or decision not in {
+            "included", "deferred", "out of scope"
+        }:
+            errors.append(f"invalid or duplicate requirement row: {req}")
+            continue
+        scope[req] = decision
+    if not scope:
+        errors.append("no requirement rows with a scope decision found")
+
+    criteria = {}
+    verification = "verification (visual / runtime)"
+    for row, valid in table_rows(spec, {"req", "ac", verification}):
+        req, ac = (row.get(name, "") for name in ("req", "ac"))
+        kind = canonical_value(row.get(verification, ""), {"visual", "runtime"})
+        key = req, ac
+        if (not valid or req not in scope or not re.fullmatch(r"AC-\d+", ac)
+                or key in criteria or kind not in {"visual", "runtime"}):
+            errors.append(f"invalid or duplicate specification criterion: {req}/{ac}")
+            continue
+        criteria[key] = kind
+    specified = {req for req, _ in criteria}
+    for req, decision in scope.items():
+        if decision == "included" and req not in specified:
+            errors.append(f"{req}: no criterion in the specification")
+
+    expected = set(criteria)
+    expected.update((req, "—") for req, decision in scope.items()
+                    if decision == "deferred" and req not in specified)
+    seen = set()
+    columns = {"req", "ac", "artifact evidence", "verification evidence", "result", "notes"}
+    for row, valid in table_rows(acceptance, columns):
+        req, ac = (row.get(name, "") for name in ("req", "ac"))
+        key = req, ac
+        if not valid or key in seen or (key not in expected and not (ac == "—" and scope.get(req) == "out of scope")):
+            errors.append(f"invalid, unexpected or duplicate acceptance row: {req}/{ac}")
+            continue
+        seen.add(key)
+        decision = scope[req]
+        result = canonical_value(row["result"])
+        kind = criteria.get(key)
+        decision_note = bool(re.search(r"\bDEC-[\w-]+\b", row["notes"]))
+        if result == "passed":
+            if decision != "included" or (prototype == "static" and kind == "runtime"):
+                errors.append(f"{req}/{ac}: this scope cannot claim a pass")
+            evidence = row["verification evidence"] if kind == "runtime" else row["artifact evidence"]
+            if not filled(evidence):
+                errors.append(f"{req}/{ac}: passed row lacks {kind} evidence")
+        elif result == "deferred":
+            if not decision_note or decision == "out of scope":
+                errors.append(f"{req}/{ac}: deferred requires a recorded decision")
+        elif result == "n/a":
+            allowed = decision == "out of scope" or (prototype == "static" and kind == "runtime")
+            if not allowed or not decision_note:
+                errors.append(f"{req}/{ac}: N/A requires an applicable scope decision")
+        else:
+            errors.append(f"{req}/{ac}: {result or 'missing result'} prevents completion")
+    for req, ac in sorted(expected - seen):
+        errors.append(f"{req}/{ac}: missing acceptance row")
+
+    for report in (requirements, acceptance):
+        for row, valid in table_rows(report, {"oq", "blocking (yes / no)", "status (open / answered)", "affects"}):
+            oq = row.get("oq", "")
+            if not valid:
+                errors.append(f"{oq}: malformed open question row")
+                continue
+            blocking = canonical_value(row["blocking (yes / no)"])
+            status = canonical_value(row["status (open / answered)"])
+            if blocking == "yes" and status != "answered":
+                affected = [match[0] for match in id_pattern.finditer(row["affects"])]
+                if not affected or any(scope.get(req) not in {"deferred", "out of scope"} for req in affected):
+                    errors.append(f"{oq}: open blocking question")
+
+    print(f"requirements={len(scope)}")
+    print(f"criteria={len(criteria)}")
+    return errors
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Check acceptance report consistency and traceability.")
+    parser.add_argument("--requirements", required=True, type=Path)
+    parser.add_argument("--acceptance", required=True, type=Path)
+    parser.add_argument("--spec", type=Path, help="page specification, required for criterion reports")
+    visual = parser.add_mutually_exclusive_group()
+    visual.add_argument("--design-qa", type=Path)
+    visual.add_argument("--no-visual-target", action="store_true")
+    parser.add_argument("--id-pattern", default=r"REQ-\d{3,}")
+    parser.add_argument("--allow-pending", action="store_true", help="legacy requirement-only check")
+    args = parser.parse_args()
+
+    try:
+        re.compile(args.id_pattern)
+        requirements = read_required(args.requirements)
+        acceptance = read_required(args.acceptance)
+        design_qa = read_required(args.design_qa) if args.design_qa else None
+        spec = read_required(args.spec) if args.spec else None
+    except (OSError, UnicodeError, re.error) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+
+    uses_current_report = (
+        bool(re.search(r"(?im)^\s*(?:[-*]\s+)?(?:Prototype type|Delivery format|原型类型|交付形式|交付格式)\s*[:：]", acceptance))
+        or any(table_rows(acceptance, {"req", "ac", "result"}))
+    )
+    if uses_current_report and spec is None:
+        parser.error("criterion reports require --spec")
+    if spec is not None:
+        if not (args.design_qa or args.no_visual_target):
+            parser.error("give --design-qa or --no-visual-target for criterion reports")
+        if args.allow_pending:
+            parser.error("--allow-pending is for legacy reports")
+        errors = check_strict(args, requirements, spec, acceptance, design_qa)
+    else:
+        errors = check_legacy(args, requirements, acceptance, design_qa)
+        if not errors:
+            print("legacy requirement-only check")
+
+    for error in errors:
+        print(f"ERROR: {error}")
+    print("result=failed" if errors else "result=passed")
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
