@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>费用报销审批原型 — business-prototype-design v0.5.1</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --border: #dfe3e8;
+      --text: #111827;
+      --muted: #6b7280;
+      --primary: #1d4ed8;
+      --danger: #dc2626;
+      --ok: #15803d;
+      --warn: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand { font-weight: 700; font-size: 16px; }
+    .tag { font-size: 12px; color: var(--muted); background: #eef2ff; padding: 2px 8px; border-radius: 999px; margin-left: 8px; }
+    .roles { display: flex; gap: 8px; align-items: center; }
+    .roles button {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .roles button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    main { max-width: 1120px; margin: 20px auto; padding: 0 20px; display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+    @media (max-width: 840px) { main { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    h2 { margin: 0 0 12px; font-size: 15px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .btn {
+      margin-top: 12px;
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-ghost { background: #fff; border-color: var(--border); color: var(--text); }
+    .error { color: var(--danger); font-size: 12px; margin-top: 6px; min-height: 18px; }
+    .notice { background: #f9fafb; border: 1px dashed var(--border); padding: 12px; border-radius: 8px; font-size: 13px; color: var(--muted); }
+    .filters { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .filters button {
+      border: 1px solid var(--border);
+      background: #fff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .filters button.active { background: #111827; color: #fff; border-color: #111827; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .STATE-PENDING { background: #fef3c7; color: var(--warn); }
+    .STATE-APPROVED { background: #dbeafe; color: var(--primary); }
+    .STATE-RETURNED { background: #fee2e2; color: var(--danger); }
+    .STATE-PAID { background: #dcfce7; color: var(--ok); }
+    .empty { text-align: center; padding: 36px 12px; color: var(--muted); font-size: 13px; }
+    dialog { border: 1px solid var(--border); border-radius: 10px; padding: 20px; width: min(440px, 92vw); }
+    dialog::backdrop { background: rgba(17, 24, 39, 0.45); }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <span class="brand">费用报销审批工作台</span>
+      <span class="tag">Mock 原型 · 离线单文件</span>
+    </div>
+    <div class="roles" aria-label="演示角色切换">
+      <span style="font-size:12px;color:var(--muted)">当前角色：</span>
+      <button data-role="ROLE-001" class="active">员工（申请人）</button>
+      <button data-role="ROLE-002">部门主管</button>
+      <button data-role="ROLE-003">财务出纳</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" id="submit-panel">
+      <h2>新建报销单（PAGE-001）</h2>
+      <div id="form-container">
+        <label for="title">报销事由 *</label>
+        <input id="title" placeholder="例如：上海客户调研高铁票" />
+        <label for="category">费用类型 *</label>
+        <select id="category">
+          <option value="差旅交通">差旅交通</option>
+          <option value="办公采购">办公采购</option>
+          <option value="客户招待">客户招待</option>
+        </select>
+        <label for="amount">报销金额（元，0 &lt; 金额 &lt;= 50000）*</label>
+        <input id="amount" type="number" step="0.01" placeholder="1280" />
+        <div class="error" id="form-error"></div>
+        <button class="btn btn-primary" id="submit-btn">提交审批（ACT-001）</button>
+      </div>
+      <div id="perm-notice" class="notice" hidden>
+        当前角色无新建报销单权限（Permission Denied 演示态）。请切换至「员工（申请人）」发起报销。
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>报销台账（PAGE-001）</h2>
+      <div class="filters" id="status-filters">
+        <button data-filter="ALL" class="active">全部</button>
+        <button data-filter="STATE-PENDING">待审批</button>
+        <button data-filter="STATE-APPROVED">已批准</button>
+        <button data-filter="STATE-RETURNED">已退回</button>
+        <button data-filter="STATE-PAID">已打款</button>
+      </div>
+      <div id="table-wrap"></div>
+    </section>
+  </main>
+
+  <dialog id="action-dialog">
+    <h2 id="dialog-title">审批处理（PAGE-002）</h2>
+    <p id="dialog-meta" style="font-size:13px;color:var(--muted);margin:0 0 10px;"></p>
+    <div id="reject-box" hidden>
+      <label for="reject-reason">退回原因（必填，至少 5 个字）*</label>
+      <textarea id="reject-reason" rows="3" placeholder="请补充发票抬头与行程单附件"></textarea>
+      <div class="error" id="dialog-error"></div>
+    </div>
+    <div id="pay-box" hidden class="notice">
+      请确认已完成线下打款，确认后该单据将锁定为终态（已打款），不可撤回。
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" id="dialog-cancel">取消</button>
+      <button class="btn btn-primary" id="dialog-confirm">确认</button>
+    </div>
+  </dialog>
+
+  <script>
+    const STATUS_LABEL = {
+      "STATE-PENDING": "待审批",
+      "STATE-APPROVED": "已批准",
+      "STATE-RETURNED": "已退回",
+      "STATE-PAID": "已打款",
+    };
+
+    const state = {
+      role: "ROLE-001",
+      filter: "ALL",
+      activeAction: null,
+      records: [
+        { id: "EXP-2026-001", title: "北京客户上线支持机票", category: "差旅交通", amount: 2460, status: "STATE-PENDING", note: "" },
+        { id: "EXP-2026-002", title: "测试机采购（备用）", category: "办公采购", amount: 3999, status: "STATE-APPROVED", note: "主管已核准" },
+        { id: "EXP-2026-003", title: "杭州项目复盘住宿", category: "差旅交通", amount: 980, status: "STATE-RETURNED", note: "缺少电子发票明细附件" },
+      ],
+    };
+
+    const formContainer = document.getElementById("form-container");
+    const permNotice = document.getElementById("perm-notice");
+    const formError = document.getElementById("form-error");
+    const tableWrap = document.getElementById("table-wrap");
+    const dialog = document.getElementById("action-dialog");
+    const dialogTitle = document.getElementById("dialog-title");
+    const dialogMeta = document.getElementById("dialog-meta");
+    const rejectBox = document.getElementById("reject-box");
+    const rejectReason = document.getElementById("reject-reason");
+    const dialogError = document.getElementById("dialog-error");
+    const payBox = document.getElementById("pay-box");
+
+    function render() {
+      const isEmployee = state.role === "ROLE-001";
+      formContainer.hidden = !isEmployee;
+      permNotice.hidden = isEmployee;
+
+      const visible = state.records.filter((r) => {
+        if (state.role === "ROLE-003" && r.status !== "STATE-APPROVED" && r.status !== "STATE-PAID") {
+          return false;
+        }
+        return state.filter === "ALL" || r.status === state.filter;
+      });
+
+      if (visible.length === 0) {
+        tableWrap.innerHTML = '<div class="empty">当前筛选条件下暂无报销单（Empty 演示态）</div>';
+        return;
+      }
+
+      const rows = visible.map((r) => {
+        const actions = [];
+        if (state.role === "ROLE-001" && r.status === "STATE-RETURNED") {
+          actions.push(`<button class="btn btn-ghost" style="margin:0" onclick="resubmit('${r.id}')">重新提交</button>`);
+        }
+        if (state.role === "ROLE-002" && r.status === "STATE-PENDING") {
+          actions.push(`<button class="btn btn-primary" style="margin:0 6px 0 0" onclick="approve('${r.id}')">通过</button>`);
+          actions.push(`<button class="btn btn-danger" style="margin:0" onclick="openReject('${r.id}')">退回</button>`);
+        }
+        if (state.role === "ROLE-003" && r.status === "STATE-APPROVED") {
+          actions.push(`<button class="btn btn-primary" style="margin:0" onclick="openPay('${r.id}')">确认打款</button>`);
+        }
+        return `
+          <tr>
+            <td><strong>${r.id}</strong><div style="font-size:12px;color:var(--muted)">${r.category}</div></td>
+            <td>${r.title}${r.note ? `<div style="font-size:12px;color:var(--muted)">备注：${r.note}</div>` : ""}</td>
+            <td>¥${Number(r.amount).toLocaleString()}</td>
+            <td><span class="badge ${r.status}">${STATUS_LABEL[r.status]}</span></td>
+            <td>${actions.length ? actions.join("") : '<span style="color:var(--muted);font-size:12px">—</span>'}</td>
+          </tr>
+        `;
+      }).join("");
+
+      tableWrap.innerHTML = `
+        <table>
+          <thead><tr><th>单号/类型</th><th>事由与备注</th><th>金额</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    document.querySelectorAll(".roles button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".roles button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.role = btn.dataset.role;
+        render();
+      });
+    });
+
+    document.querySelectorAll("#status-filters button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#status-filters button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.filter = btn.dataset.filter;
+        render();
+      });
+    });
+
+    document.getElementById("submit-btn").addEventListener("click", () => {
+      const title = document.getElementById("title").value.trim();
+      const category = document.getElementById("category").value;
+      const amount = Number(document.getElementById("amount").value);
+      if (title.length < 2) {
+        formError.textContent = "请填写至少 2 个字的报销事由。";
+        return;
+      }
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 50000) {
+        formError.textContent = "报销金额必须大于 0 且不超过 50,000 元。";
+        return;
+      }
+      formError.textContent = "";
+      const nextNum = String(state.records.length + 1).padStart(3, "0");
+      state.records.unshift({
+        id: `EXP-2026-${nextNum}`,
+        title,
+        category,
+        amount,
+        status: "STATE-PENDING",
+        note: "",
+      });
+      document.getElementById("title").value = "";
+      document.getElementById("amount").value = "";
+      render();
+    });
+
+    window.resubmit = (id) => {
+      const item = state.records.find((r) => r.id === id);
+      if (!item) return;
+      item.status = "STATE-PENDING";
+      item.note = "申请人已补充附件并重新提交";
+      render();
+    };
+
+    window.approve = (id) => {
+      const item = state.records.find((r) => r.id === id);
+      if (!item) return;
+      item.status = "STATE-APPROVED";
+      item.note = "主管审批通过";
+      render();
+    };
+
+    window.openReject = (id) => {
+      const item = state.records.find((r) => r.id === id);
+      if (!item) return;
+      state.activeAction = { type: "reject", id };
+      dialogTitle.textContent = "退回修改（ACT-003）";
+      dialogMeta.textContent = `${item.id} · ${item.title} · ¥${item.amount}`;
+      rejectBox.hidden = false;
+      payBox.hidden = true;
+      rejectReason.value = "";
+      dialogError.textContent = "";
+      dialog.showModal();
+    };
+
+    window.openPay = (id) => {
+      const item = state.records.find((r) => r.id === id);
+      if (!item) return;
+      state.activeAction = { type: "pay", id };
+      dialogTitle.textContent = "财务确认打款（ACT-004）";
+      dialogMeta.textContent = `${item.id} · ${item.title} · ¥${item.amount}`;
+      rejectBox.hidden = true;
+      payBox.hidden = false;
+      dialogError.textContent = "";
+      dialog.showModal();
+    };
+
+    document.getElementById("dialog-cancel").addEventListener("click", () => dialog.close());
+    document.getElementById("dialog-confirm").addEventListener("click", () => {
+      if (!state.activeAction) return;
+      const item = state.records.find((r) => r.id === state.activeAction.id);
+      if (!item) return;
+      if (state.activeAction.type === "reject") {
+        const reason = rejectReason.value.trim();
+        if (reason.length < 5) {
+          dialogError.textContent = "退回原因至少填写 5 个字（DEC-001）。";
+          return;
+        }
+        item.status = "STATE-RETURNED";
+        item.note = `退回原因：${reason}`;
+      } else if (state.activeAction.type === "pay") {
+        item.status = "STATE-PAID";
+        item.note = "财务已确认打款（终态）";
+      }
+      dialog.close();
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
