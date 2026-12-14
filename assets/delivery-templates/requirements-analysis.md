@@ -1,62 +1,67 @@
+---
+handoff_contract: business-prototype-handoff/1.1.0
+stage: requirements
+artifact: requirements-analysis
+status: draft
+baseline_version: v0.1
+inputs: []
+unresolved: []
+next_stage: specification
+---
+
 # Requirements Analysis
 
-## 1. Baseline and scope
+## 1. Executive Review & Risks (Read This First)
 
 - Objective:
-- In scope:
-- Out of scope:
+- Depth mode: Lite / Full
 - Business source of truth:
 - Visual source of truth:
-- Baseline version:
-- Workflow mode:
 
-## 2. Source register
+### 1.1 Assumptions to Confirm (`ASM`)
 
-| Source ID | Type | Owner | Version or date | Authority | Relevant scope | Notes |
-|---|---|---|---|---|---|---|
+| ASM | AI Assumption | Impact if Wrong | Status (confirmed / to confirm) |
+|---|---|---|---|
+| ASM-001 | | | to confirm |
 
-Keep user instructions, business evidence, visual references, current behavior, and recommendations as distinct source types.
-Every Source value in the requirement coverage table must resolve to a Source ID in this register.
+### 1.2 Open Questions (`OQ`)
 
-## 3. Requirement coverage
+| OQ | Question | Blocking (yes / no) | Status (open / answered) | Affects | Owner |
+|---|---|---|---|---|---|
+| OQ-001 | | yes | open | REQ-001 | PM |
 
-| ID | Requirement | Source | Coverage | Evidence or gap | Decision | Prototype mapping | Acceptance mapping |
+### 1.3 Confirmed Decisions (`DEC`)
+
+| DEC | Date | Confirmed Rule | Affects |
+|---|---|---|---|
+
+## 2. Sources (`SRC`)
+
+| SRC | Source | Authority / Precedence | Notes |
+|---|---|---|---|
+| SRC-001 | | | |
+
+## 3. Atomic Requirements & Scope (`REQ`)
+
+Scope decision values: `included` / `deferred` / `out of scope`.
+
+| REQ | Priority | Requirement (Actor + Action + Rule + Result) | Scope decision | Source | DEC / OQ |
+|---|---|---|---|---|---|
+| REQ-001 | P0 | | included | SRC-001 | |
+
+## 4. Roles & Data Scope (`ROLE`)
+
+| ROLE | Name | Responsibility & Data Scope | Permitted Actions | Source |
+|---|---|---|---|---|
+| ROLE-001 | | | | |
+
+## 5. States & Transitions (`STATE` / `ACT`)
+
+| ACT | Operation | Actor (ROLE) | From STATE | Guard / Condition | To STATE | Side Effects | REQ |
 |---|---|---|---|---|---|---|---|
+| ACT-001 | | | | | | | REQ-001 |
 
-Coverage values: `satisfied`, `partial`, `missing`, `pending_confirmation`, `deferred`, `out_of_scope`.
-`partial`, `missing`, and `pending_confirmation` coverage cannot have a final acceptance result of fully `passed`; split accepted sub-scopes into atomic requirements.
-For interaction, validation, or state-transition requirements, include confirmed `JNY-*` IDs in Acceptance mapping.
+## 6. Core Flows & Exceptions (`FLOW`)
 
-## 4. Roles and permissions
-
-| Role | Responsibility | Data scope | Pages | Allowed operations | Exceptions owned |
-|---|---|---|---|---|---|
-
-## 5. Status dictionary
-
-| Canonical state | Business meaning | Entry event | Owner | Permitted operations | Editable | Next states | Terminal or recoverable | Role-facing labels |
-|---|---|---|---|---|---|---|---|---|
-
-## 6. Role-state-action matrix
-
-| Canonical state | Role-facing state | Actor | Visible action | Preconditions | Resulting state | Next actor | Success feedback | Failure behavior |
-|---|---|---|---|---|---|---|---|---|
-
-## 7. Main flow and subflows
-
-For each flow record its ID, actors, entry state, actions, branch conditions, resulting states, next owners, exceptions, and diagram location.
-
-| Flow ID | Scope | Actors | Entry | Result | Diagram or description | Requirement IDs |
-|---|---|---|---|---|---|---|
-
-## 8. Confirmed decisions and decision queue
-
-| Decision ID | Status | Date | Rule or question | Recommendation | Affected phases and artifacts | Supersedes or invalidates |
-|---|---|---|---|---|---|---|
-
-Decision status: `open`, `confirmed`, `superseded`, `deferred`.
-
-## 9. Pending, deferred, and excluded items
-
-| Item | Classification | Reason | Blocking | Owner | Revisit condition |
-|---|---|---|---|---|---|
+- **FLOW-001 (Main Flow):**
+- **Exceptions (reject / cancel / timeout / retry):**

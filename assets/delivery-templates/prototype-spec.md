@@ -1,69 +1,50 @@
+---
+handoff_contract: business-prototype-handoff/1.1.0
+stage: specification
+artifact: prototype-spec
+status: draft
+baseline_version: v0.1
+inputs:
+  - requirements-analysis.md
+unresolved: []
+next_stage: build
+---
+
 # Prototype Specification
 
-## 1. Module boundary
+## 1. Scope & Visual Target
 
-- Baseline version:
 - Primary user outcome:
-- Included actors:
-- Included journeys:
-- Exclusions:
+- Included actors & journeys:
 - Selected visual target:
-- Visual target decision ID:
-- Target viewport and states:
 
-## 2. Page and dialog inventory
+## 2. Page & Dialog Inventory (`PAGE`)
 
-| Page ID | Name | Type | Actor | Entry | Exit | Data scope | Status context | Requirement IDs |
-|---|---|---|---|---|---|---|---|---|
+| PAGE | Name | Type (page / dialog) | Actor | Entry / Exit | Linked REQ |
+|---|---|---|---|---|---|
+| PAGE-001 | | page | ROLE-001 | | REQ-001 |
 
-## 3. Page specifications
+## 3. Page Rules
 
-### PAGE-001 Page name
+### PAGE-001 Page Name
 
-- Business scenario:
-- Primary actor:
-- Layout regions:
-- Entry and exit:
-- Data scope:
-- Upstream and downstream surfaces:
-- Editability rule:
+- Scenario & layout regions:
+- Key states (Normal / Empty / Error / Permission Denied):
 
-#### Fields
+#### Fields & Validation (Lite: 8 columns)
 
-| Field | Control | Data type | Source | Required | Default | Validation | Editable when | Permission | Persistence |
-|---|---|---|---|---|---|---|---|---|---|
+| Field | Control | Required | Default / Validation | Editable / Visible When | REQ | Source / ASM | Status |
+|---|---|---|---|---|---|---|---|
 
-#### Filters, table, and operations
+#### Actions
 
-| Element | Rule | Visibility or eligibility | Revalidation | Result or transition | Success feedback | Failure behavior |
-|---|---|---|---|---|---|---|
-
-#### States and exceptions
-
-- Loading:
-- Empty:
-- Error:
-- Permission denied:
-- Stale or conflict:
-- Partial success:
-- Repeated action or idempotency:
-
-#### Embedded page guide
-
-- Business scenario and function:
-- Users and permissions:
-- Fields, filters, and limits:
-- States, operations, and transitions:
-- Exceptions and boundaries:
-- Acceptance points:
-
-#### Acceptance points
-
-| Acceptance ID | Requirement ID | Observable result |
-|---|---|---|
-| ACC-001 | REQ-001 | Replace with a concrete observable result. |
-
-## 4. Requirement and test mapping
-
-| Requirement ID | Page or dialog | Field or interaction | State or transition | Test or browser journey |
+| Action | Visible / Disabled When | Confirmation & Checks | Success Next State | Failure Handling |
 |---|---|---|---|---|
+
+## 4. Acceptance Criteria (`AC`)
+
+Mark `Verification (visual / runtime)` as `visual` or `runtime`. Every `included` REQ must appear here.
+
+| AC | REQ | Verification (visual / runtime) | Observable Criterion | Page / Element |
+|---|---|---|---|---|
+| AC-001 | REQ-001 | visual | | PAGE-001 |

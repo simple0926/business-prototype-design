@@ -1,25 +1,50 @@
+---
+handoff_contract: business-prototype-handoff/1.1.0
+stage: review
+artifact: design-qa
+status: draft
+baseline_version: v0.1
+inputs:
+  - prototype-spec.md
+unresolved: []
+next_stage: none
+---
+
 # Design QA
 
-<!-- DESIGN_QA_RESULT: blocked -->
+Use when a selected visual standard must be checked. Align the reference and the rendered prototype or image by page, viewport, content, theme and state.
 
-## 1. Baseline
+## 1. Comparison baseline
 
-- Baseline version:
-- Page or route:
-- Target viewport and state:
-- Visual source:
-- Implementation capture:
-- Comparison method:
+- Source visual:
+- Implementation route and state:
+- Viewport:
+- Theme:
+- Comparable evidence available: yes / no
 
 ## 2. Findings
 
-| ID | Priority | Area | Evidence | Expected | Actual | Resolution | Retest evidence |
-|---|---|---|---|---|---|---|---|
+Use the finding priorities of the applicable design workflow. Record decision IDs for user-approved deviations and open an OQ when a finding may change a business rule.
 
-## 3. Final result
+| QA | Priority | Area | Source expectation | Observed implementation | Round | Resolution (fixed / deviation kept / pending) | Evidence | OQ |
+|---|---|---|---|---|---|---|---|---|
 
+## 3. Recheck
+
+| QA | Recheck evidence | Result |
+|---|---|---|
+
+## 4. Checked items
+
+Overflow, truncation, density, spacing, focus, contrast, persistent controls.
+
+| Item | Result | Notes |
+|---|---|---|
+
+## 5. Result
+
+- Remaining deviations (S1, S2):
+- Blocker when comparison is unavailable:
 - Final result: blocked
-- Remaining P3 polish:
-- Blocker or limitation:
 
-Change both the structured marker and the final result only after comparable evidence has been reviewed and all actionable P0, P1, and P2 findings are resolved.
+Set the result to one of `passed`, `failed`, or `blocked`. Use `blocked` when the selected standard cannot be checked against comparable output.
