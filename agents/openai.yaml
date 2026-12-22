@@ -1,6 +1,6 @@
 interface:
   display_name: "业务原型设计"
-  short_description: "编排业务原型从证据到验收的完整流程"
-  default_prompt: "使用 $business-prototype-design 检查已有材料，从最早未满足的阶段推进。按我确认的原型类型、设计规范和交付形式构建与验收。"
+  short_description: "编排业务原型从证据到脚本与运行态验收的完整流程"
+  default_prompt: "使用 business-prototype-design 检查已有材料，从最早未满足的阶段推进。先用一屏速审卡确认业务边界与风险假设，拍板后自动完成原型构建、离线打包、运行态验证与对抗评审。"
 policy:
   allow_implicit_invocation: true
