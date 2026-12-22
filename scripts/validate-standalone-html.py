@@ -31,6 +31,10 @@ class DependencyParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
+        inline_style = values.get("style")
+        if inline_style:
+            self.style_blocks.append(inline_style)
+
         if tag == "script":
             src = values.get("src")
             if src and not self.is_embedded(src):
@@ -45,7 +49,16 @@ class DependencyParser(HTMLParser):
         elif tag == "link":
             rels = {part.lower() for part in values.get("rel", "").split()}
             href = values.get("href", "")
-            if rels & {"stylesheet", "icon", "shortcut", "apple-touch-icon", "modulepreload", "preload"}:
+            if rels & {
+                "stylesheet",
+                "icon",
+                "shortcut",
+                "apple-touch-icon",
+                "modulepreload",
+                "preload",
+                "preconnect",
+                "dns-prefetch",
+            }:
                 if href and not self.is_embedded(href):
                     self.external_dependencies.append((f"link.{','.join(sorted(rels))}", href))
         elif tag in {"img", "source", "audio", "video", "iframe"}:
@@ -92,19 +105,27 @@ def find_css_dependencies(style_blocks):
     return deps
 
 
-def find_module_dependencies(script_blocks):
+def find_script_dependencies(script_blocks):
     deps = []
     import_pattern = re.compile(
         r"""(?:^|[^\w$])(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]((?:https?:)?//[^'"]+|\.{1,2}/[^'"]+|/[^'"]+)['"]"""
         r"""|import\(\s*['"]((?:https?:)?//[^'"]+|\.{1,2}/[^'"]+|/[^'"]+)['"]\s*\)""",
         re.M,
     )
+    network_pattern = re.compile(
+        r"""(?:fetch\s*\(\s*|\.open\s*\(\s*['"][A-Z]+['"]\s*,\s*)['"]((?:https?:)?//[^'"]+)['"]""",
+        re.I,
+    )
     for is_module, content in script_blocks:
-        if not is_module:
-            continue
-        for match in import_pattern.finditer(content):
-            specifier = match.group(1) or match.group(2)
-            deps.append(("ES module import", specifier))
+        if is_module:
+            for match in import_pattern.finditer(content):
+                specifier = match.group(1) or match.group(2)
+                deps.append(("ES module import", specifier))
+        else:
+            for match in re.finditer(r"""import\(\s*['"]((?:https?:)?//[^'"]+|\.{1,2}/[^'"]+|/[^'"]+)['"]\s*\)""", content):
+                deps.append(("dynamic import()", match.group(1)))
+        for match in network_pattern.finditer(content):
+            deps.append(("network call", match.group(1)))
     return deps
 
 
@@ -123,7 +144,7 @@ def main():
     document.feed(text)
 
     css_dependencies = find_css_dependencies(document.style_blocks)
-    module_dependencies = find_module_dependencies(document.script_blocks)
+    script_dependencies = find_script_dependencies(document.script_blocks)
     missing = [value for value in args.require if value not in text]
     errors = []
 
@@ -131,8 +152,8 @@ def main():
         errors.extend(f"external or relative dependency {kind}: {value}" for kind, value in document.external_dependencies)
     if css_dependencies:
         errors.extend(f"non-embedded {kind}: {value}" for kind, value in css_dependencies)
-    if module_dependencies:
-        errors.extend(f"unbundled {kind}: {value}" for kind, value in module_dependencies)
+    if script_dependencies:
+        errors.extend(f"non-offline {kind}: {value}" for kind, value in script_dependencies)
     if document.inline_scripts == 0:
         errors.append("no nonempty inline script found")
     if document.inline_styles == 0:

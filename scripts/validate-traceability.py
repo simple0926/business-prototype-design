@@ -11,6 +11,22 @@ COLUMN_ALIASES = {
     "ac": "ac",
     "验收标准编号": "ac",
     "oq": "oq",
+    "asm": "asm",
+    "假设编号": "asm",
+    "dec": "dec",
+    "决策编号": "dec",
+    "role": "role",
+    "角色编号": "role",
+    "page": "page",
+    "页面编号": "page",
+    "act": "act",
+    "操作编号": "act",
+    "actor (role)": "actor (role)",
+    "操作角色": "actor (role)",
+    "角色": "actor (role)",
+    "page / element": "page / element",
+    "页面 / 元素": "page / element",
+    "页面/元素": "page / element",
     "scope decision": "scope decision",
     "范围决策": "scope decision",
     "范围结论": "scope decision",
@@ -32,7 +48,7 @@ COLUMN_ALIASES = {
     "产物/版本": "artifact/version",
     "产物与版本": "artifact/version",
     "decision ids": "decision ids",
-    "决策编号": "decision ids",
+    "决策列表": "decision ids",
     "artifact evidence": "artifact evidence",
     "产物证据": "artifact evidence",
     "verification evidence": "verification evidence",
@@ -47,9 +63,12 @@ COLUMN_ALIASES = {
     "是否阻塞 (yes / no)": "blocking (yes / no)",
     "是否阻塞（yes / no）": "blocking (yes / no)",
     "status (open / answered)": "status (open / answered)",
-    "状态": "status (open / answered)",
+    "status (confirmed / to confirm)": "status (confirmed / to confirm)",
+    "状态": "status",
     "状态 (open / answered)": "status (open / answered)",
     "状态（open / answered）": "status (open / answered)",
+    "状态 (confirmed / to confirm)": "status (confirmed / to confirm)",
+    "状态（confirmed / to confirm）": "status (confirmed / to confirm)",
     "affects": "affects",
     "影响范围": "affects",
     "影响": "affects",
@@ -129,8 +148,24 @@ VALUE_ALIASES = {
     "answered": "answered",
     "已回答": "answered",
     "已关闭": "answered",
-    "已确认": "answered",
+    "confirmed": "confirmed",
+    "已确认": "confirmed",
+    "to confirm": "to confirm",
+    "待确认": "to confirm",
+    "未确认": "to confirm",
+    "rejected": "rejected",
+    "已否决": "rejected",
+    "已废弃": "rejected",
 }
+
+EMPTY_AC_PLACEHOLDERS = {"—", "-", "--", "n/a", "无", ""}
+DEC_ID_RE = re.compile(r"(?<![A-Za-z0-9])DEC-[A-Za-z0-9-]+")
+ROLE_ID_RE = re.compile(r"(?<![A-Za-z0-9])ROLE-\d+")
+PAGE_ID_RE = re.compile(r"(?<![A-Za-z0-9])PAGE-\d+")
+LOCAL_EVIDENCE_PATH_RE = re.compile(
+    r"`((?:\.{0,2}/)?[A-Za-z0-9_./-]+\.(?:html|htm|png|jpe?g|webp|svg|pdf|json|txt|log|md))`",
+    re.I,
+)
 
 
 def canonical_column(name):
@@ -140,16 +175,74 @@ def canonical_column(name):
 
 def canonical_value(raw, allowed=None):
     key = re.sub(r"\s+", " ", raw.strip().lower())
-    # Special case: "交互" means "runtime" when parsing verification kind and "interactive" for prototype type.
     if allowed and "runtime" in allowed and key == "交互":
         return "runtime"
+    if allowed and "answered" in allowed and key == "已确认":
+        return "answered"
     return VALUE_ALIASES.get(key, key)
+
+
+def normalize_ac_cell(raw):
+    value = raw.strip()
+    if value.lower() in EMPTY_AC_PLACEHOLDERS:
+        return "—"
+    return value
 
 
 def read_required(path):
     if not path.is_file():
         raise FileNotFoundError(path)
     return path.read_text(encoding="utf-8")
+
+
+def parse_frontmatter(text):
+    match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", text, re.S)
+    if not match:
+        return None
+    block = match.group(1)
+    data = {}
+    current_list_key = None
+    for raw_line in block.splitlines():
+        line = raw_line.rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if current_list_key is not None and re.match(r"^\s*-\s+", line):
+            item = re.sub(r"^\s*-\s+", "", line).strip().strip("\"'")
+            if item:
+                data[current_list_key].append(item)
+            continue
+        current_list_key = None
+        kv = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", line)
+        if not kv:
+            continue
+        key, val = kv.group(1).strip().lower(), kv.group(2).strip()
+        if val == "[]":
+            data[key] = []
+        elif val.startswith("[") and val.endswith("]"):
+            inner = val[1:-1].strip()
+            data[key] = [p.strip().strip("\"'") for p in inner.split(",") if p.strip()] if inner else []
+        elif val == "":
+            data[key] = []
+            current_list_key = key
+        else:
+            data[key] = val.strip("\"'")
+    return data
+
+
+def check_frontmatter(label, text, errors):
+    fm = parse_frontmatter(text)
+    if fm is None:
+        return
+    status = str(fm.get("status", "")).strip().lower()
+    if status == "blocked":
+        errors.append(f"{label}: YAML frontmatter status is blocked")
+    unresolved = fm.get("unresolved")
+    if isinstance(unresolved, list):
+        active = [item for item in unresolved if item and item.lower() not in {"none", "null", "n/a", "无"}]
+        if active:
+            errors.append(f"{label}: YAML frontmatter has unresolved items: {', '.join(active)}")
+    elif isinstance(unresolved, str) and unresolved.strip().lower() not in {"", "none", "null", "[]", "n/a", "无"}:
+        errors.append(f"{label}: YAML frontmatter has unresolved value: {unresolved}")
 
 
 def check_legacy(args, requirements, acceptance, design_qa):
@@ -188,7 +281,8 @@ def check_legacy(args, requirements, acceptance, design_qa):
 
 
 def markdown(text):
-    return re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", text)
+    body = re.sub(r"\A---\r?\n.*?\r?\n---(?:\r?\n|\Z)", "", text, count=1, flags=re.S)
+    return re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", body)
 
 
 def cells(line):
@@ -233,6 +327,16 @@ def filled(value):
     )
 
 
+def resolve_evidence_file(ref, search_roots):
+    candidate = Path(ref)
+    if candidate.is_absolute():
+        return candidate.is_file()
+    for root in search_roots:
+        if (root / ref).is_file():
+            return True
+    return False
+
+
 def check_format(acceptance, design_qa, errors):
     prototype = field(acceptance, "Prototype type", {"interactive", "static"}, errors)
     delivery = field(acceptance, "Delivery format", {"offline-html", "images"}, errors)
@@ -269,9 +373,10 @@ def check_format(acceptance, design_qa, errors):
         errors.append(f"{layer}: missing layer conclusion")
 
     recorded_stages = set()
-    for row, valid in table_rows(acceptance, {"confirmed input", "artifact/version", "decision ids"}):
-        stage = re.match(r"(?:stage\s*|阶段\s*)([4-7])\b", row.get("confirmed input", ""), re.I)
-        if valid and stage and (filled(row["artifact/version"]) or filled(row["decision ids"])):
+    for row, valid in table_rows(acceptance, {"confirmed input", "artifact/version"}):
+        decision_val = row.get("decision ids") or row.get("dec") or ""
+        stage = re.match(r"(?:stage\s*|阶段\s*)([4-7])(?!\d)", row.get("confirmed input", ""), re.I)
+        if valid and stage and (filled(row["artifact/version"]) or filled(decision_val)):
             recorded_stages.add(stage[1])
     for stage in sorted(set("4567") - recorded_stages):
         errors.append(f"stage {stage}: missing confirmed acceptance baseline")
@@ -283,8 +388,62 @@ def check_format(acceptance, design_qa, errors):
 
 def check_strict(args, requirements, spec, acceptance, design_qa):
     errors = []
+
+    check_frontmatter("requirements", requirements, errors)
+    check_frontmatter("spec", spec, errors)
+    check_frontmatter("acceptance", acceptance, errors)
+    if design_qa is not None:
+        check_frontmatter("design_qa", design_qa, errors)
+
     prototype = check_format(acceptance, design_qa, errors)
     id_pattern = re.compile(args.id_pattern)
+
+    # Collect recorded DEC-* IDs if a DEC table exists in requirements.
+    recorded_decisions = set()
+    has_dec_table = False
+    for row, valid in table_rows(requirements, {"dec"}):
+        has_dec_table = True
+        dec_id = row.get("dec", "").strip()
+        if valid and DEC_ID_RE.fullmatch(dec_id):
+            recorded_decisions.add(dec_id)
+
+    # Validate ASM-* rows (block completion if any assumption remains unconfirmed).
+    asm_count = 0
+    for row, valid in table_rows(requirements, {"asm"}):
+        asm_id = row.get("asm", "").strip()
+        if not asm_id:
+            continue
+        asm_count += 1
+        status_raw = row.get("status (confirmed / to confirm)") or row.get("status") or ""
+        status = canonical_value(status_raw, {"confirmed", "to confirm", "rejected"})
+        if not valid:
+            errors.append(f"{asm_id}: malformed assumption row")
+        elif status not in {"confirmed", "rejected"}:
+            errors.append(f"{asm_id}: unconfirmed assumption ({status_raw.strip() or 'missing status'})")
+
+    # Collect defined ROLE-* and PAGE-* inventories for cross-document reference checks.
+    defined_roles = set()
+    for row, valid in table_rows(requirements, {"role"}):
+        role_id = row.get("role", "").strip()
+        if valid and ROLE_ID_RE.fullmatch(role_id):
+            defined_roles.add(role_id)
+
+    if defined_roles:
+        for row, valid in table_rows(requirements, {"act", "actor (role)"}):
+            act_id = row.get("act", "").strip()
+            if not valid or not act_id:
+                continue
+            referenced_roles = ROLE_ID_RE.findall(row.get("actor (role)", ""))
+            for role_id in referenced_roles:
+                if role_id not in defined_roles:
+                    errors.append(f"{act_id}: references undefined role {role_id}")
+
+    defined_pages = set()
+    for row, valid in table_rows(spec, {"page"}):
+        page_id = row.get("page", "").strip()
+        if valid and PAGE_ID_RE.fullmatch(page_id):
+            defined_pages.add(page_id)
+
     scope = {}
     scope_column = "scope decision"
     for row, valid in table_rows(requirements, {"req", scope_column}):
@@ -309,6 +468,10 @@ def check_strict(args, requirements, spec, acceptance, design_qa):
                 or key in criteria or kind not in {"visual", "runtime"}):
             errors.append(f"invalid or duplicate specification criterion: {req}/{ac}")
             continue
+        if defined_pages and "page / element" in row:
+            for page_id in PAGE_ID_RE.findall(row.get("page / element", "")):
+                if page_id not in defined_pages:
+                    errors.append(f"{ac}: references undefined page {page_id}")
         criteria[key] = kind
     specified = {req for req, _ in criteria}
     for req, decision in scope.items():
@@ -320,8 +483,15 @@ def check_strict(args, requirements, spec, acceptance, design_qa):
                     if decision == "deferred" and req not in specified)
     seen = set()
     columns = {"req", "ac", "artifact evidence", "verification evidence", "result", "notes"}
+    search_roots = []
+    if args.evidence_root:
+        search_roots.append(args.evidence_root.resolve())
+    search_roots.append(args.acceptance.resolve().parent)
+    search_roots.append(Path.cwd())
+
     for row, valid in table_rows(acceptance, columns):
-        req, ac = (row.get(name, "") for name in ("req", "ac"))
+        req = row.get("req", "").strip()
+        ac = normalize_ac_cell(row.get("ac", ""))
         key = req, ac
         if not valid or key in seen or (key not in expected and not (ac == "—" and scope.get(req) == "out of scope")):
             errors.append(f"invalid, unexpected or duplicate acceptance row: {req}/{ac}")
@@ -330,13 +500,24 @@ def check_strict(args, requirements, spec, acceptance, design_qa):
         decision = scope[req]
         result = canonical_value(row["result"])
         kind = criteria.get(key)
-        decision_note = bool(re.search(r"\bDEC-[\w-]+\b", row["notes"]))
+        cited_decisions = DEC_ID_RE.findall(row["notes"])
+        decision_note = bool(cited_decisions)
+        if has_dec_table and cited_decisions:
+            unknown_decs = [dec_id for dec_id in cited_decisions if dec_id not in recorded_decisions]
+            if unknown_decs:
+                errors.append(f"{req}/{ac}: references unrecorded decision ID(s): {', '.join(unknown_decs)}")
+
         if result == "passed":
             if decision != "included" or (prototype == "static" and kind == "runtime"):
                 errors.append(f"{req}/{ac}: this scope cannot claim a pass")
             evidence = row["verification evidence"] if kind == "runtime" else row["artifact evidence"]
             if not filled(evidence):
                 errors.append(f"{req}/{ac}: passed row lacks {kind} evidence")
+            if not args.skip_evidence_paths:
+                for col_name in ("artifact evidence", "verification evidence"):
+                    for ref in LOCAL_EVIDENCE_PATH_RE.findall(row[col_name]):
+                        if not resolve_evidence_file(ref, search_roots):
+                            errors.append(f"{req}/{ac}: referenced evidence file not found: {ref}")
         elif result == "deferred":
             if not decision_note or decision == "out of scope":
                 errors.append(f"{req}/{ac}: deferred requires a recorded decision")
@@ -350,13 +531,16 @@ def check_strict(args, requirements, spec, acceptance, design_qa):
         errors.append(f"{req}/{ac}: missing acceptance row")
 
     for report in (requirements, acceptance):
-        for row, valid in table_rows(report, {"oq", "blocking (yes / no)", "status (open / answered)", "affects"}):
-            oq = row.get("oq", "")
+        for row, valid in table_rows(report, {"oq", "blocking (yes / no)", "affects"}):
+            oq = row.get("oq", "").strip()
+            if not oq:
+                continue
+            status_raw = row.get("status (open / answered)") or row.get("status") or ""
             if not valid:
                 errors.append(f"{oq}: malformed open question row")
                 continue
             blocking = canonical_value(row["blocking (yes / no)"])
-            status = canonical_value(row["status (open / answered)"])
+            status = canonical_value(status_raw, {"open", "answered"})
             if blocking == "yes" and status != "answered":
                 affected = [match[0] for match in id_pattern.finditer(row["affects"])]
                 if not affected or any(scope.get(req) not in {"deferred", "out of scope"} for req in affected):
@@ -364,6 +548,8 @@ def check_strict(args, requirements, spec, acceptance, design_qa):
 
     print(f"requirements={len(scope)}")
     print(f"criteria={len(criteria)}")
+    print(f"assumptions={asm_count}")
+    print(f"decisions={len(recorded_decisions)}")
     return errors
 
 
@@ -376,6 +562,8 @@ def main():
     visual.add_argument("--design-qa", type=Path)
     visual.add_argument("--no-visual-target", action="store_true")
     parser.add_argument("--id-pattern", default=r"REQ-\d{3,}")
+    parser.add_argument("--evidence-root", type=Path, help="optional root directory for resolving backticked evidence files")
+    parser.add_argument("--skip-evidence-paths", action="store_true", help="skip checking whether backticked evidence file paths exist on disk")
     parser.add_argument("--allow-pending", action="store_true", help="legacy requirement-only check")
     args = parser.parse_args()
 
