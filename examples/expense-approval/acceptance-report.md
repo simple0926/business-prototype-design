@@ -58,3 +58,4 @@ Offline conclusion: verified offline
 |---|---|---|---|
 | Traceability check | `python3 scripts/validate-traceability.py --requirements examples/expense-approval/requirements-analysis.md --spec examples/expense-approval/prototype-spec.md --acceptance examples/expense-approval/acceptance-report.md --no-visual-target` | passed | `result=passed` |
 | Offline HTML check | `python3 scripts/validate-standalone-html.py examples/expense-approval/prototype.html` | passed | `inline_scripts=1`, `inline_styles=1`, `result=passed` |
+| Runtime smoke check | `python3 scripts/verify-prototype-runtime.py examples/expense-approval/prototype.html --require-text "费用报销审批工作台"` | passed | `runtime_status=verified`, `console_errors=0`, `page_errors=0`, `external_requests=0` |
